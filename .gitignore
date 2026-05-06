@@ -10,4 +10,9 @@ build/
 *.db
 *.sqlite
 reports_output/
+
+# Strategies are private — ignore all files except __init__.py
+strategies/*
+!strategies/__init__.py
+
 .DS_Store
