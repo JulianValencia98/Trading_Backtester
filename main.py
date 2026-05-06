@@ -15,6 +15,7 @@ import inspect
 import os
 import sys
 import webbrowser
+from pathlib import Path
 
 # Ensure project root is in path when running as a script
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -23,6 +24,55 @@ from strategy.strategy_base import StrategyBase
 from engine.backtester import Backtester
 from reports.console_report import print_report
 from reports.html_report import generate_html_report
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# .env helpers
+# ──────────────────────────────────────────────────────────────────────────────
+
+ENV_PATH = Path(__file__).resolve().parent / ".env"
+
+
+def _load_env() -> dict[str, str]:
+    """Parse .env and return a dict of key→value (strips comments, blank lines)."""
+    result: dict[str, str] = {}
+    if not ENV_PATH.exists():
+        return result
+    with open(ENV_PATH, encoding="utf-8-sig") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, val = line.partition("=")
+                result[key.strip()] = val.strip()
+    return result
+
+
+def _save_env(values: dict[str, str]) -> None:
+    """Rewrite .env preserving comment lines and updating key values."""
+    lines: list[str] = []
+    written: set[str] = set()
+
+    if ENV_PATH.exists():
+        with open(ENV_PATH, encoding="utf-8-sig") as f:
+            for line in f:
+                stripped = line.strip()
+                if stripped and not stripped.startswith("#") and "=" in stripped:
+                    key = stripped.partition("=")[0].strip()
+                    if key in values:
+                        lines.append(f"{key}={values[key]}\n")
+                        written.add(key)
+                    else:
+                        lines.append(line if line.endswith("\n") else line + "\n")
+                else:
+                    lines.append(line if line.endswith("\n") else line + "\n")
+
+    # Append any new keys not already in the file
+    for key, val in values.items():
+        if key not in written:
+            lines.append(f"{key}={val}\n")
+
+    with open(ENV_PATH, "w") as f:
+        f.writelines(lines)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -108,10 +158,11 @@ def ask_strategy_params(strategy_class: type) -> dict:
     return params
 
 
-def ask_data_config() -> tuple[str, str, str, str]:
+def ask_data_config() -> tuple:
     """
     Asks the user for data source, symbol, timeframe and period/count.
-    Returns (source, symbol, timeframe, period).
+    Returns (source, symbol, timeframe, period, mt5_creds) where mt5_creds
+    is a dict with MT5 connection kwargs (empty for other sources).
     """
     print("\n  Data source:")
     print("    1. Yahoo Finance (default)")
@@ -121,19 +172,47 @@ def ask_data_config() -> tuple[str, str, str, str]:
 
     if source_choice == "2":
         symbol = _ask("CSV file path")
-        return "csv", symbol, "", ""
+        return "csv", symbol, "", "", {}
 
     if source_choice == "3":
+        env = _load_env()
+
+        print("\n  MT5 credentials (.env values shown as defaults):")
+        login    = _ask("Login (account number)", env.get("MT5_LOGIN", ""))
+        password = _ask("Password",               env.get("MT5_PASSWORD", ""))
+        server   = _ask("Server",                  env.get("MT5_SERVER", ""))
+        path     = _ask("Terminal path (leave blank for auto)", env.get("MT5_PATH", ""))
+        timeout  = _ask("Timeout ms",              env.get("MT5_TIMEOUT", "60000"))
+
+        save = _ask("Save these credentials to .env? (y/n)", "n")
+        if save.lower() in ("y", "yes"):
+            _save_env({
+                "MT5_LOGIN":    login,
+                "MT5_PASSWORD": password,
+                "MT5_SERVER":   server,
+                "MT5_PATH":     path,
+                "MT5_TIMEOUT":  timeout,
+            })
+            print("  Credentials saved to .env")
+
         symbol    = _ask("Symbol", "BTCUSD")
         timeframe = _ask("Timeframe (M1 M5 H1 H4 D1 …)", "H1")
         period    = _ask("Bar count", "2000")
-        return "mt5", symbol, timeframe, period
+
+        mt5_creds = {
+            "login":    int(login) if login.isdigit() else None,
+            "password": password or None,
+            "server":   server or None,
+            "path":     path or None,
+            "timeout":  int(timeout) if timeout.isdigit() else 60000,
+        }
+        return "mt5", symbol, timeframe, period, mt5_creds
 
     # Yahoo Finance
     symbol    = _ask("Symbol (e.g. BTC-USD, AAPL, EURUSD=X)", "BTC-USD")
     timeframe = _ask("Timeframe (M1 M5 M15 M30 H1 H4 D1 W1)", "H1")
     period    = _ask("Period (e.g. 7d 60d 1y 2y 3y)", "60d")
-    return "yahoo", symbol, timeframe, period
+    return "yahoo", symbol, timeframe, period, {}
 
 
 def ask_backtest_config() -> tuple[float, float]:
@@ -148,7 +227,7 @@ def ask_backtest_config() -> tuple[float, float]:
 # Data loaders
 # ──────────────────────────────────────────────────────────────────────────────
 
-def load_data(source: str, symbol: str, timeframe: str, period: str):
+def load_data(source: str, symbol: str, timeframe: str, period: str, mt5_creds: dict = {}):
     if source == "yahoo":
         from data.yahoo_loader import YahooLoader
         print(f"\n  Loading {symbol} {timeframe} from Yahoo Finance (period={period})...")
@@ -162,8 +241,14 @@ def load_data(source: str, symbol: str, timeframe: str, period: str):
     if source == "mt5":
         from data.mt5_loader import MT5Loader
         loader = MT5Loader()
-        loader.connect()
-        print(f"\n  Loading {symbol} {timeframe} from MT5 (count={period})...")
+        print(f"\n  Connecting to MT5 ({mt5_creds.get('server', 'auto')})...")
+        loader.connect(
+            login=mt5_creds.get("login"),
+            password=mt5_creds.get("password"),
+            server=mt5_creds.get("server"),
+            path=mt5_creds.get("path"),
+        )
+        print(f"  Loading {symbol} {timeframe} (count={period})...")
         data = loader.load(symbol, timeframe=timeframe, count=int(period))
         loader.disconnect()
         return data
@@ -209,13 +294,13 @@ if __name__ == "__main__":
     params = ask_strategy_params(strategy_class)
 
     # 4. Data configuration
-    source, symbol, timeframe, period = ask_data_config()
+    source, symbol, timeframe, period, mt5_creds = ask_data_config()
 
     # 5. Backtest configuration
     capital, commission = ask_backtest_config()
 
     # 6. Load data
-    data = load_data(source, symbol, timeframe, period)
+    data = load_data(source, symbol, timeframe, period, mt5_creds)
     print(f"  {len(data)} bars loaded — {data.index[0]}  →  {data.index[-1]}")
 
     # 7. Run backtest

@@ -1,8 +1,10 @@
 """
 MT5Loader — loads historical OHLCV data from MetaTrader5.
 """
+import os
 import pandas as pd
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 TIMEFRAME_MAP = {
@@ -24,12 +26,35 @@ class MT5Loader:
                 server: Optional[str] = None, path: Optional[str] = None) -> bool:
         """
         Initialize connection to MT5 terminal.
-        If no credentials are provided it tries to use an already running terminal.
+        Credentials are read from .env (project root) when not passed explicitly.
         """
         try:
             import MetaTrader5 as mt5
         except ImportError:
             raise ImportError("MetaTrader5 package not installed. Run: pip install MetaTrader5")
+
+        # Load .env from project root if present
+        env_path = Path(__file__).resolve().parent.parent / ".env"
+        if env_path.exists():
+            with open(env_path) as f:
+                for line in f:
+                    line = line.strip()
+                    if line and not line.startswith("#") and "=" in line:
+                        key, _, val = line.partition("=")
+                        os.environ.setdefault(key.strip(), val.strip())
+
+        if login is None:
+            raw = os.environ.get("MT5_LOGIN", "0")
+            login = int(raw) if raw.isdigit() and int(raw) != 0 else None
+        if password is None:
+            raw = os.environ.get("MT5_PASSWORD", "")
+            password = raw if raw and raw != "your_password_here" else None
+        if server is None:
+            raw = os.environ.get("MT5_SERVER", "")
+            server = raw if raw else None
+        if path is None:
+            raw = os.environ.get("MT5_PATH", "")
+            path = raw if raw else None
 
         kwargs = {}
         if path:
