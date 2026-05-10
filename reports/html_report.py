@@ -43,15 +43,17 @@ def generate_html_report(
     except ImportError:
         raise ImportError("matplotlib not installed. Run: pip install matplotlib")
 
-    from reports.charts import plot_equity_curve, plot_drawdown, plot_trade_distribution
+    from reports.charts import plot_equity_curve, plot_drawdown, plot_trade_distribution, plot_price_vs_equity
 
-    fig_eq = plot_equity_curve(result, show=False)
-    fig_dd = plot_drawdown(result, show=False)
-    fig_tr = plot_trade_distribution(result, show=False) if result.trades else None
+    fig_eq  = plot_equity_curve(result, show=False)
+    fig_dd  = plot_drawdown(result, show=False)
+    fig_tr  = plot_trade_distribution(result, show=False) if result.trades else None
+    fig_pve = plot_price_vs_equity(result, show=False) if not result.data.empty else None
 
-    img_eq = _fig_to_b64(fig_eq)
-    img_dd = _fig_to_b64(fig_dd)
-    img_tr = _fig_to_b64(fig_tr) if fig_tr else None
+    img_eq  = _fig_to_b64(fig_eq)
+    img_dd  = _fig_to_b64(fig_dd)
+    img_tr  = _fig_to_b64(fig_tr)  if fig_tr  else None
+    img_pve = _fig_to_b64(fig_pve) if fig_pve else None
     plt.close("all")
 
     m = result.metrics
@@ -111,6 +113,11 @@ def generate_html_report(
         if img_tr else ""
     )
 
+    img_pve_html = (
+        f'<h2>Price vs Equity</h2><img src="data:image/png;base64,{img_pve}" />'
+        if img_pve else ""
+    )
+
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -149,6 +156,8 @@ def generate_html_report(
 
   <h2>Drawdown</h2>
   <img src="data:image/png;base64,{img_dd}" />
+
+  {img_pve_html}
 
   {img_tr_html}
 

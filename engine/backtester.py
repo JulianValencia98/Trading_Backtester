@@ -30,6 +30,7 @@ class BacktestResult:
     equity_curve: pd.Series = field(default_factory=pd.Series)
     metrics: Dict[str, Any] = field(default_factory=dict)
     params: Dict[str, Any] = field(default_factory=dict)
+    data: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     @property
     def total_return(self) -> float:
@@ -149,4 +150,5 @@ class Backtester:
             equity_curve=equity_series,
             metrics=metrics,
             params=strategy.params,
+            data=data,
         )

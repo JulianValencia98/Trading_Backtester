@@ -113,6 +113,26 @@ class MT5Loader:
         df = df[["open", "high", "low", "close", "volume"]]
         return df
 
+    def lots_to_size(self, symbol: str, lots: float = 0.01) -> float:
+        """
+        Convierte volumen en lotes MT5 a unidades brutas para el backtester.
+
+        Fórmula: lots × contract_size
+        Ejemplos con 0.01 lotes:
+          EURUSD  → 0.01 × 100_000 = 1_000   unidades
+          ETHUSD  → 0.01 × 1       = 0.01    ETH
+          XAUUSD  → 0.01 × 100     = 1       oz
+          BTCUSD  → 0.01 × 1       = 0.01    BTC
+          USDJPY  → 0.01 × 100_000 = 1_000   unidades
+        """
+        import MetaTrader5 as mt5
+        if not self._connected:
+            self.connect()
+        info = mt5.symbol_info(symbol)
+        if info is None:
+            raise ValueError(f"Symbol '{symbol}' not found in MT5: {mt5.last_error()}")
+        return lots * info.trade_contract_size
+
     def disconnect(self) -> None:
         try:
             import MetaTrader5 as mt5

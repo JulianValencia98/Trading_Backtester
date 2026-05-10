@@ -133,3 +133,77 @@ def show_all(result: BacktestResult, save_dir: Optional[str] = None) -> None:
     plot_drawdown(result, show=False, **kwargs_dd)
     plot_trade_distribution(result, show=False, **kwargs_dist)
     plt.show()
+
+
+def plot_price_vs_equity(result: BacktestResult, show: bool = True, save_path: Optional[str] = None):
+    """
+    Gráfico doble: precio del instrumento con marcadores de trades (arriba)
+    y curva de equity de la cuenta (abajo).
+    """
+    plt = _ensure_matplotlib()
+
+    if result.data is None or result.data.empty:
+        return None
+
+    data = result.data
+    eq = result.equity_curve
+
+    fig, (ax1, ax2) = plt.subplots(
+        2, 1, figsize=(14, 8),
+        sharex=True,
+        gridspec_kw={"height_ratios": [2, 1]},
+    )
+
+    # ── Panel superior: precio de cierre ──────────────────────────────────────
+    ax1.plot(data.index, data["close"], color="#546E7A", linewidth=1.0, label="Close price")
+    ax1.set_ylabel("Price")
+    ax1.set_title(
+        f"Price vs Equity — {result.strategy_name}  ({result.symbol} {result.timeframe})",
+        fontsize=13,
+    )
+    ax1.grid(True, alpha=0.25)
+
+    # Marcadores de entradas y salidas
+    for t in result.trades:
+        entry_time = t.entry_time
+        exit_time  = t.exit_time
+        if t.direction == "buy":
+            ax1.scatter(entry_time, t.entry_price, marker="^", color="#43A047", s=60, zorder=5)
+            ax1.scatter(exit_time,  t.exit_price,  marker="x", color="#E53935" if not t.is_winner else "#43A047", s=50, zorder=5)
+        else:
+            ax1.scatter(entry_time, t.entry_price, marker="v", color="#E53935", s=60, zorder=5)
+            ax1.scatter(exit_time,  t.exit_price,  marker="x", color="#43A047" if not t.is_winner else "#E53935", s=50, zorder=5)
+
+    # Leyenda manual
+    from matplotlib.lines import Line2D
+    legend_elems = [
+        Line2D([0], [0], marker="^", color="w", markerfacecolor="#43A047", markersize=9, label="BUY entry"),
+        Line2D([0], [0], marker="v", color="w", markerfacecolor="#E53935", markersize=9, label="SELL entry"),
+        Line2D([0], [0], marker="x", color="#43A047", markersize=9, label="Exit (win)"),
+        Line2D([0], [0], marker="x", color="#E53935", markersize=9, label="Exit (loss)"),
+    ]
+    ax1.legend(handles=legend_elems, loc="upper left", fontsize=8)
+
+    # ── Panel inferior: equity ────────────────────────────────────────────────
+    ax2.plot(eq.index, eq.values, color="#1565C0", linewidth=1.5, label="Equity")
+    ax2.axhline(result.initial_capital, color="gray", linestyle="--", linewidth=0.8)
+    ax2.fill_between(
+        eq.index, result.initial_capital, eq.values,
+        where=(eq.values >= result.initial_capital), alpha=0.15, color="#4CAF50",
+    )
+    ax2.fill_between(
+        eq.index, result.initial_capital, eq.values,
+        where=(eq.values < result.initial_capital), alpha=0.15, color="#F44336",
+    )
+    ax2.set_ylabel("Equity ($)")
+    ax2.set_xlabel("Date")
+    ax2.grid(True, alpha=0.25)
+    ax2.legend(fontsize=8)
+
+    fig.tight_layout()
+
+    if save_path:
+        fig.savefig(save_path, dpi=150)
+    if show:
+        plt.show()
+    return fig
